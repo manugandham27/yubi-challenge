@@ -1,5 +1,7 @@
 """FastAPI application entrypoint and dependency wiring for VoxGuard."""
 
+import json
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -14,7 +16,8 @@ from voxguard.analysis.local_analyzer import LocalContextualProvider
 from voxguard.api.deps import AppContainer
 from voxguard.api.routes import router
 from voxguard.audit.repository import AuditRepository
-from voxguard.core.config import Settings, get_settings
+from voxguard.core.config import PROJECT_ROOT, Settings, get_settings
+from voxguard.core.domain import ConversationRecord, DataOrigin
 from voxguard.database.session import DatabaseManager
 from voxguard.monitoring.logging import configure_logging
 from voxguard.monitoring.metrics import MetricsCollector
@@ -105,6 +108,15 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         container = build_container(cfg, provider_override=provider_override)
+        # Auto-seed demo conversations on serverless cold starts when DB is empty
+        if os.getenv("VERCEL") and container.audit_repo.dashboard_summary()["total_conversations"] == 0:
+            demo_path = PROJECT_ROOT / "data" / "synthetic" / "demo_conversations.json"
+            if demo_path.exists():
+                for item in json.loads(demo_path.read_text(encoding="utf-8")):
+                    item["data_origin"] = DataOrigin.SEEDED_DEMO.value
+                    container.ingestion_service.ingest_conversation(
+                        ConversationRecord.model_validate(item)
+                    )
         app.state.container = container
         try:
             yield

@@ -19,6 +19,8 @@ frontend/dist/
 
 # Environment & IDE
 .env
+.vercel
 .DS_Store
 *.log
 artifacts/
+.vercel

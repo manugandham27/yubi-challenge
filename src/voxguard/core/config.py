@@ -6,6 +6,8 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
 
 class Settings(BaseSettings):
     """Typed runtime settings loaded from environment variables or .env."""
@@ -57,11 +59,14 @@ class Settings(BaseSettings):
     frontend_dist_dir: str = "frontend/dist"
 
     def resolve_policy_path(self) -> Path:
-        """Resolve policy YAML path relative to CWD if not absolute."""
+        """Resolve policy YAML path relative to CWD or project root if not absolute."""
         p = Path(self.policy_file)
         if p.is_absolute():
             return p
-        return Path.cwd() / p
+        cwd_candidate = Path.cwd() / p
+        if cwd_candidate.exists():
+            return cwd_candidate
+        return PROJECT_ROOT / p
 
 
 @lru_cache(maxsize=1)

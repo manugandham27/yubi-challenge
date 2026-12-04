@@ -1,0 +1,15 @@
+.git
+.venv
+.pytest_cache
+.ruff_cache
+.hypothesis
+__pycache__
+*.pyc
+*.db
+*.db-wal
+*.db-shm
+frontend/node_modules
+tests
+docs
+.env
+.DS_Store

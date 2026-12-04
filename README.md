@@ -2,6 +2,11 @@
 
 **Yubi Engineering Campus Challenge · Problem 4**
 
+- **Live Demo (Vercel):** https://voxguard-yubi-challenge.vercel.app
+- **API Docs (Swagger):** https://voxguard-yubi-challenge.vercel.app/docs
+
+*(Note: The Vercel serverless deployment uses ephemeral `/tmp` SQLite with cold-start demo seeding unless `VOXGUARD_DATABASE_URL` is set to a managed PostgreSQL database.)*
+
 VoxGuard is a layered safety-monitoring, policy-enforcement, and invariant-verification platform for autonomous AI voice agents operating at 100,000+ daily calls. It audits voice-agent transcripts deterministically, augments detection with a resilient contextual AI layer, enforces non-negotiable safety invariants, and persists tamper-evident audit records backed by a cryptographic SHA-256 hash chain and an operations dashboard.
 
 ---
