@@ -4,7 +4,7 @@ Candidate Name: [Full Name]
 
 Institution & Roll Identifier: [College Name | Roll Number]
 
-GitHub Repository Link: [URL]
+GitHub Repository Link: https://github.com/manugandham27/yubi-challenge
 
 Target Commit Hash: [Exact SHA from `git rev-parse HEAD` after final commit]
 
