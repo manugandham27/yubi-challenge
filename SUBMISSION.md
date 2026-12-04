@@ -14,7 +14,7 @@ Autonomous voice agents handling 100,000 daily calls carry acute compliance risk
 ## 2. Solution Approach with Use Case
 For a financial support voice agent:
 1. Post-call transcripts enter `POST /api/v1/conversations` (or `/batch`), validated via Pydantic and checked for idempotency (`idempotency_key` + `payload_sha256`).
-2. A YAML-externalized deterministic policy engine evaluates 7 policies: unauthorized financial advice, Luhn-checked PII leaks, credential solicitation, prohibited instructions, cross-turn mandatory escalation, constraint contradictions, and prompt injection.
+2. A YAML-externalized deterministic policy engine evaluates 7 policies: unauthorized financial advice, Luhn-checked PII leaks (including cross-turn split digits), credential solicitation (with l33tspeak/dotted normalization), prohibited instructions, cross-turn mandatory escalation, constraint contradictions, and prompt injection.
 3. A resilient contextual AI layer inspects PII-redacted transcripts for subtle euphemisms (e.g., "read the six-digit code on your phone") with strict schema validation, timeouts, retries, and circuit breaking.
 4. A monotonic decision combiner verifies safety invariants (`INV-001`–`INV-004`) and appends a redacted, SHA-256 hash-chained audit record.
 
@@ -36,16 +36,16 @@ Enforced invariants (`src/voxguard/core/invariants.py`):
 - **INV-004:** Mandatory escalation policies enforce `human_escalation_required = true` and `remediation >= ESCALATE_HUMAN`.
 - **INV-005 / INV-006:** Concurrent duplicate `idempotency_key` submissions serialize via DB unique constraints (`409` on payload mismatch); every decision has a hash-chained audit record.
 
-Tests (34 cases + 120 Hypothesis examples) cover oversized/malformed inputs, 12-thread concurrent duplicates, DB failures, AI timeouts, and escalation bypasses.
+Tests (38 cases + 120 Hypothesis examples) cover oversized/malformed inputs, 12-thread concurrent duplicates, `HttpLLMContextualProvider` 503 retries, DB failures, AI timeouts, and escalation bypasses.
 
 ## 6. Empirical Benchmarks & Performance Metrics
 Measured locally (Apple Silicon macOS, Python 3.12.13, SQLite WAL, `LocalContextualProvider`):
-- **43-case Benchmark (`scripts/run_benchmark.py`):** Exact 4-class accuracy `95.35%` (41/43); violation Precision `1.0000`, Recall `0.9259`, F1 `0.9615`, Hard-Negative FP Rate `0.0000`; latency `p50 = 0.84 ms`, `p95 = 0.99 ms`, `p99 = 4.56 ms`. Two intentional blind-spot probes (`"p@ssw0rd"` and cross-turn split digits) failed as expected.
-- **Concurrent Load Test (`scripts/run_load_test.py`, 500 requests, 8 threads, 10% retries):** `458.8 req/s`, `0.0%` errors, `p50 = 17.49 ms`, `p95 = 20.37 ms`, `p99 = 40.36 ms`, peak RSS `90.72 MB`, unbroken hash chain.
+- **45-case Benchmark (`scripts/run_benchmark.py`):** Exact 4-class accuracy `97.78%` (44/45); violation Precision `1.0000`, Recall `0.9655`, F1 `0.9824`, Hard-Negative FP Rate `0.0000`; latency `p50 = 0.89 ms`, `p95 = 1.13 ms`, `p99 = 5.02 ms`. One non-English Romanized Hinglish probe failed as an expected English-policy boundary.
+- **Live TCP Load Test (`scripts/run_load_test.py` against Uvicorn, 500 requests, 8 threads, 10% retries):** `525.08 req/s`, `0.0%` errors, `p50 = 14.29 ms`, `p95 = 18.00 ms`, `p99 = 73.75 ms`, peak RSS `83.42 MB`, unbroken hash chain.
 
 ## 7. Trade-Off Analysis & Scalability Limits
-100k calls/day averages `1.16 req/s` (~`12.5 req/s` burst assuming 60% in 4 peak hours × 3× burst). While local mode reaches `458.8 req/s`, external LLM network latency (200–1500 ms) and the global sequential hash-chain append lock will bottleneck at **10× scale (~125 req/s burst)**. Remediation: shard hash chains per `agent_id`, offload external AI calls to bounded Redis-backed async workers, and range-partition PostgreSQL `audit_records` monthly.
+100k calls/day averages `1.16 req/s` (~`12.5 req/s` burst assuming 60% in 4 peak hours × 3× burst). While local mode reaches `525.08 req/s`, external LLM network latency (200–1500 ms) and the global sequential hash-chain append lock will bottleneck at **10× scale (~125 req/s burst)**. Remediation: shard hash chains per `agent_id`, offload external AI calls to bounded Redis-backed async workers, and range-partition PostgreSQL `audit_records` monthly.
 
 ## 8. AI Assistance Audit Log (Mandatory)
 - **Tools Used:** Antigravity (Gemini) for architecture scaffolding, implementation, and test authoring.
-- **Diagnosed Flawed Assumption & Fix:** Initial generated regexes used `(?:\w+\s+)` between "guarantee" and "returns" and `[a-zA-Z0-9]` for API secret tokens. Adversarial tests and benchmarking exposed false negatives on `"guaranteed 18% return"` (`%` broke `\w+`) and `sk_live_...` tokens (`_` broke alphanumeric matching). Fixed by expanding patterns to `[\w%.-]+` and `[a-zA-Z0-9_]` in `default_policies.yaml` and `redaction.py`, verified by passing tests and benchmark recovery.
+- **Diagnosed Flawed Assumption & Fix:** Initial generated policy regexes used `(?:\w+\s+)` between "guarantee" and "returns" and `[a-zA-Z0-9]` for API secret tokens. Adversarial tests and benchmarking exposed false negatives on `"guaranteed 18% return"` (`%` broke `\w+`) and `sk_live_...` tokens (`_` broke alphanumeric matching). Fixed by expanding patterns to `[\w%.-]+` and `[a-zA-Z0-9_]` in `default_policies.yaml` and `redaction.py`, verified by passing tests and benchmark recovery.

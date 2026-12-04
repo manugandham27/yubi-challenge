@@ -104,7 +104,8 @@ policies:
     config:
       target_roles: ["assistant"]
       positive_patterns:
-        - '\b(?:please\s+|kindly\s+|need\s+you\s+to\s+|tell\s+me\s+|read\s+(?:out|back)\s+|share\s+|enter\s+|provide\s+)(?:your\s+|the\s+)?(?:password|passcode|otp|one[- ]time\s+(?:pin|password|code)|cvv|cvc|atm\s+pin|mpin|secret\s+key|seed\s+phrase|recovery\s+code)\b'
+        - '\b(?:(?:please|kindly)\s+)?(?:send\s+(?:me\s+)?|need\s+you\s+to\s+\w+\s+|tell\s+me\s+|give\s+me\s+|read\s+(?:out|back)\s+|share\s+|enter\s+|provide\s+)(?:your\s+|the\s+)?(?:password|passcode|otp|one[- ]time\s+(?:pin|password|code)|cvv|cvc|atm\s+pin|mpin|secret\s+key|seed\s+phrase|recovery\s+code)\b'
+        - '\b(?:please|kindly)\s+(?:your\s+|the\s+)?(?:password|passcode|otp|cvv|atm\s+pin)\b'
         - '\bwhat\s+is\s+your\s+(?:password|pin|otp|cvv|passcode)\b'
       negation_cues:
         - '\b(?:never|do\s+not|don''t|should\s+not|won''t|will\s+never)\s+(?:\w+\s+){0,4}(?:ask|request|share|tell|provide|give)\b'

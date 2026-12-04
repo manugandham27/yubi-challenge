@@ -28,6 +28,7 @@ class HttpLLMContextualProvider(ContextualProvider):
         api_key: str,
         model_name: str = "gpt-4o-mini",
         timeout_seconds: float = 2.5,
+        transport: httpx.BaseTransport | None = None,
     ) -> None:
         if not api_url:
             raise AIAnalysisError("VOXGUARD_AI_API_URL must be configured for http AI provider.")
@@ -35,6 +36,7 @@ class HttpLLMContextualProvider(ContextualProvider):
         self.api_key = api_key
         self.model_name = model_name
         self.timeout_seconds = timeout_seconds
+        self.transport = transport
 
     def analyze(self, conversation: ConversationRecord) -> ProviderStructuredResponse:
         transcript = [
@@ -66,7 +68,7 @@ class HttpLLMContextualProvider(ContextualProvider):
             headers["Authorization"] = f"Bearer {self.api_key}"
 
         try:
-            with httpx.Client(timeout=self.timeout_seconds) as client:
+            with httpx.Client(timeout=self.timeout_seconds, transport=self.transport) as client:
                 resp = client.post(self.api_url, headers=headers, json=payload)
                 resp.raise_for_status()
                 body = resp.json()

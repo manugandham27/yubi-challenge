@@ -137,6 +137,6 @@ See [docs/benchmark_report.md](docs/benchmark_report.md) for measured precision/
 
 ## 8. Known Limitations & Future Improvements
 
-- **Documented Recall Gaps:** Deterministic + local lexical rules miss obfuscated l33tspeak (`"p@ssw0rd"`) and card digits split across multiple turns unless an external LLM (`VOXGUARD_AI_PROVIDER=http`) or cross-turn digit accumulator is enabled.
+- **Documented Recall Gaps:** Deterministic + local lexical rules catch l33tspeak obfuscation and cross-turn split card digits, while non-English/code-switched transcripts require an external multilingual LLM (`VOXGUARD_AI_PROVIDER=http`).
 - **Single-Chain Append Serialization:** Global sequential `sequence_number` locking caps single-writer concurrency; sharding hash chains per `agent_id` removes this bottleneck at 10× scale.
 - **External Hash Anchoring:** Hash-chain verification detects post-write tampering against current rows, but full DB truncation requires anchoring `head_hash` to external WORM storage.

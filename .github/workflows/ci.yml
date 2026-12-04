@@ -1,0 +1,113 @@
+name: VoxGuard CI (Docker, PostgreSQL, Redis, Chromium E2E)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  unit-lint-and-local-suite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+
+      - name: Install Python dependencies (pinned lockfile)
+        run: |
+          python -m pip install --upgrade pip==25.0.1
+          pip install -r requirements.lock
+
+      - name: Build Frontend (TypeScript + Vite)
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Run Ruff lint
+        run: ruff check src tests scripts
+
+      - name: Run Pytest suite + Benchmark + In-process Load Test
+        run: |
+          PYTHONPATH=src alembic upgrade head
+          PYTHONPATH=src pytest -v
+          PYTHONPATH=src python scripts/seed_demo.py
+          PYTHONPATH=src python scripts/run_benchmark.py
+          PYTHONPATH=src python scripts/run_load_test.py --requests 300 --concurrency 8
+
+  docker-compose-postgres-redis-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build and start Docker Compose stack (PostgreSQL + Redis + VoxGuard)
+        run: |
+          docker compose up -d --build
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8000/health | grep -q '"status":"ok"'; then
+              echo "VoxGuard healthy!"
+              break
+            fi
+            sleep 2
+          done
+          curl -sf http://localhost:8000/health | python3 -m json.tool
+          curl -sf http://localhost:8000/health | grep -q '"cache":"redis:ok"'
+
+      - name: Run live TCP load test against Dockerized PostgreSQL + Redis stack
+        run: |
+          python -m pip install httpx==0.29.0 pydantic==2.14.4 pydantic-settings==2.16.4 sqlalchemy==2.1.9 structlog==26.1.0 pyyaml==6.0.4 fastapi==0.165.1
+          PYTHONPATH=src python scripts/run_load_test.py --requests 200 --concurrency 8 --url http://localhost:8000
+
+      - name: Interactive Chromium E2E UI verification
+        run: |
+          python -m pip install playwright==1.65.3
+          python -m playwright install chromium
+          python - << 'EOF'
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page()
+              errors = []
+              page.on("pageerror", lambda err: errors.append(str(err)))
+              page.goto("http://localhost:8000", wait_until="networkidle")
+              page.wait_for_selector("text=Total Audited")
+
+              # Click Verify Hash Chain button
+              page.get_by_role("button", name="Verify Hash Chain").click()
+              page.wait_for_selector("text=INTACT")
+
+              # Click Replay Audit button
+              page.get_by_role("button", name="Replay Audit").click()
+              page.wait_for_selector("text=EXACT MATCH")
+
+              # Switch to Policy Catalog tab
+              page.get_by_role("button", name="Policy Catalog").click()
+              page.wait_for_selector("text=POL-FIN-001")
+
+              # Submit a live conversation through the UI sandbox
+              page.get_by_role("button", name="Live Audit Test").click()
+              page.get_by_role("button", name="Run VoxGuard Verification").click()
+              page.wait_for_selector("text=Audit Inspector")
+
+              assert not errors, f"Browser page errors: {errors}"
+              print("Chromium interactive E2E checks passed with 0 errors!")
+              browser.close()
+          EOF
+
+      - name: Dump Docker Compose logs on failure & tear down
+        if: always()
+        run: |
+          docker compose logs voxguard || true
+          docker compose down -v

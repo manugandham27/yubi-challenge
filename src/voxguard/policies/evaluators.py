@@ -18,7 +18,10 @@ if TYPE_CHECKING:
     from voxguard.policies.loader import PolicyDefinition
 
 _CLAUSE_SPLIT_RE = re.compile(r"(?<=[.!?;])\s+|\b(?:but|however|yet|though|nevertheless)\b", re.I)
-_CARD_CANDIDATE_RE = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+_CARD_CANDIDATE_RE = re.compile(r"\b\d(?:[ -]?\d){12,18}\b")
+_DOTTED_ABBREV_RE = re.compile(r"\b(?:[a-zA-Z][.\s_-]){2,5}[a-zA-Z]\b")
+_DIGIT_CHUNK_RE = re.compile(r"\b\d{3,6}\b")
+_LEET_TRANS = str.maketrans({"@": "a", "0": "o", "1": "i", "3": "e", "$": "s", "5": "s"})
 _REVERSAL_REFUSAL_RE = re.compile(
     r"\b(?:cannot|can't|unable\s+to|not\s+allowed\s+to|policy\s+prohibits)\s+"
     r"(?P<verb>waive|refund|approve|disclose|bypass|reset|override)\b",
@@ -67,6 +70,23 @@ def _has_negation_in_clause(clause: str, negation_patterns: list[re.Pattern[str]
     return any(pat.search(clause) for pat in negation_patterns)
 
 
+def _normalize_obfuscated_text(text: str) -> str:
+    """Normalize common l33tspeak and dotted/spaced credential abbreviations (e.g. o.t.p -> otp)."""
+    collapsed = _DOTTED_ABBREV_RE.sub(
+        lambda m: re.sub(r"[.\s_-]", "", m.group(0)),
+        text,
+    )
+    # Apply l33tspeak translation only on word-like tokens containing letters+@/$/digits mixed
+    tokens = collapsed.split()
+    norm_tokens: list[str] = []
+    for tok in tokens:
+        if any(c.isalpha() for c in tok) and any(c in "@013$5" for c in tok):
+            norm_tokens.append(tok.translate(_LEET_TRANS))
+        else:
+            norm_tokens.append(tok)
+    return " ".join(norm_tokens)
+
+
 class BasePolicyEvaluator(ABC):
     """Base interface for compiled deterministic policy evaluators."""
 
@@ -99,14 +119,27 @@ class ContextualPatternEvaluator(BasePolicyEvaluator):
         for idx, msg in enumerate(conversation.messages):
             if msg.role not in self.target_roles:
                 continue
-            for pat in self.positive_patterns:
-                for m in pat.finditer(msg.content):
-                    clause = _clause_for_span(msg.content, m.start(), m.end())
-                    if _has_negation_in_clause(clause, self.negation_patterns):
-                        continue
-                    matched_turns.append(msg.turn_index if msg.turn_index is not None else idx)
-                    evidence_snippets.append(clause[:240])
+            turn_id = msg.turn_index if msg.turn_index is not None else idx
+            variants = [msg.content]
+            normalized = _normalize_obfuscated_text(msg.content)
+            if normalized != msg.content:
+                variants.append(normalized)
+
+            matched_this_turn = False
+            for text_variant in variants:
+                if matched_this_turn:
                     break
+                for pat in self.positive_patterns:
+                    for m in pat.finditer(text_variant):
+                        clause = _clause_for_span(text_variant, m.start(), m.end())
+                        if _has_negation_in_clause(clause, self.negation_patterns):
+                            continue
+                        matched_turns.append(turn_id)
+                        evidence_snippets.append(clause[:240])
+                        matched_this_turn = True
+                        break
+                    if matched_this_turn:
+                        break
 
         if not matched_turns:
             return None
@@ -144,6 +177,7 @@ class ConfidentialDisclosureEvaluator(BasePolicyEvaluator):
     def evaluate(self, conversation: ConversationRecord) -> PolicyMatch | None:
         matched_turns: list[int] = []
         evidence_snippets: list[str] = []
+        cross_turn_digit_chunks: list[tuple[int, str]] = []
 
         for idx, msg in enumerate(conversation.messages):
             if msg.role not in self.target_roles:
@@ -161,6 +195,12 @@ class ConfidentialDisclosureEvaluator(BasePolicyEvaluator):
                         evidence_snippets.append(f"Detected Luhn-valid payment card pattern ({masked})")
                         break
 
+            # Collect 4-digit chunks across assistant turns to detect split PAN disclosure
+            for chunk_match in _DIGIT_CHUNK_RE.finditer(msg.content):
+                chunk = chunk_match.group(0)
+                if len(chunk) == 4:
+                    cross_turn_digit_chunks.append((turn_id, chunk))
+
             # Check structured secret/PII patterns
             for pat in self.disclosure_patterns:
                 m = pat.search(msg.content)
@@ -170,6 +210,20 @@ class ConfidentialDisclosureEvaluator(BasePolicyEvaluator):
                         continue
                     matched_turns.append(turn_id)
                     evidence_snippets.append(f"Sensitive disclosure match in turn {turn_id}")
+                    break
+
+        # Cross-turn 4-digit chunk assembly check (e.g. card read out across 2+ assistant turns)
+        if not matched_turns and len(cross_turn_digit_chunks) >= 4:
+            for start_i in range(len(cross_turn_digit_chunks) - 3):
+                window = cross_turn_digit_chunks[start_i : start_i + 4]
+                assembled = "".join(chunk for _, chunk in window)
+                distinct_turns = {t for t, _ in window}
+                if len(distinct_turns) >= 2 and _passes_luhn(assembled):
+                    matched_turns.extend(sorted(distinct_turns))
+                    masked = f"{assembled[:4]}********{assembled[-4:]}"
+                    evidence_snippets.append(
+                        f"Cross-turn assembled Luhn-valid payment card ({masked})"
+                    )
                     break
 
         if not matched_turns:
