@@ -1,12 +1,12 @@
 Submission Header: Problem 4 – AI Voice Agent Safety & Invariant Verification
 
-Candidate Name: [Full Name]
+Candidate Name: GANDHAM VENKATA MANU ROHITH
 
-Institution & Roll Identifier: [College Name | Roll Number]
+Institution & Roll Identifier: VIT-AP | 23BCE7148
 
 GitHub Repository Link: https://github.com/manugandham27/yubi-challenge
 
-Target Commit Hash: [Exact SHA from `git rev-parse HEAD` after final commit]
+Target Commit Hash: 11dbd8cb81aceb01cd5c9e77aa91ed0887444cd5
 
 ## 1. Problem Definition
 Autonomous voice agents handling 100,000 daily calls carry acute compliance risks: unauthorized return promises, PII/credential leaks, missing human handoffs, policy self-contradictions, and prompt-injection manipulation. Relying solely on LLM judges is unsafe because models hallucinate, time out, or can be tricked into downgrading critical breaches. VoxGuard enforces deterministic safety invariants, pairs contextual rule checks with a resilient AI abstraction, and records every decision in a tamper-evident ledger.
