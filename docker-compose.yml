@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_USER: voxguard
+      POSTGRES_PASSWORD: voxguard_dev_password
+      POSTGRES_DB: voxguard
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voxguard -d voxguard"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7.4.1-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  voxguard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      VOXGUARD_ENV: production
+      VOXGUARD_DATABASE_URL: postgresql+psycopg://voxguard:voxguard_dev_password@postgres:5432/voxguard
+      VOXGUARD_REDIS_URL: redis://redis:6379/0
+      VOXGUARD_AI_PROVIDER: local
+      VOXGUARD_REDACT_BEFORE_STORAGE: "true"
+      VOXGUARD_REDACT_BEFORE_AI: "true"
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
